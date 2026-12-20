@@ -1,0 +1,9 @@
+.venv
+.env*
+*.db*
+__pycache__
+*.log
+*.pem
+.pytest_cache
+.ruff_cache
+*.tools-venv

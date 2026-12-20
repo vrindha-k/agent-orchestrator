@@ -1,0 +1,67 @@
+name: conductor
+x-runtime: &runtime
+  build: ./backend
+  environment: &env
+    DATABASE_URL: postgresql+psycopg://conductor:${DB_PASSWORD:-local-only}@postgres/conductor
+    REDIS_URL: redis://redis:6379
+    DEMO: ${DEMO:-1}
+    CONDUCTOR_TOKEN: ${CONDUCTOR_TOKEN:-}
+    LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+    LLM_BASE_URL: ${LLM_BASE_URL:-}
+    LLM_API_KEY: ${LLM_API_KEY:-}
+    LLM_MODEL: ${LLM_MODEL:-}
+    EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+    AUTHORIZED_WORKSPACE: ${AUTHORIZED_WORKSPACE:-}
+    OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    TRACE_CONSOLE: ${TRACE_CONSOLE:-0}
+    LEASE_SECONDS: ${LEASE_SECONDS:-120}
+    EVALUATION_PATH: /evaluation/results.json
+  volumes: ["./evaluation:/evaluation:ro"]
+  extra_hosts: ["host.docker.internal:host-gateway"]
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: conductor
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-local-only}
+    volumes: ["data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","conductor"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  backend:
+    <<: *runtime
+    ports: ["127.0.0.1:8020:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  worker:
+    <<: *runtime
+    environment:
+      <<: *env
+      WORKER_METRICS_HOST: 0.0.0.0
+    ports: ["127.0.0.1:9120:9104"]
+    command: ["python","-m","worker"]
+    depends_on:
+      backend: {condition: service_healthy}
+    restart: on-failure
+  frontend:
+    build: ./frontend
+    ports: ["127.0.0.1:8090:80"]
+    depends_on:
+      backend: {condition: service_healthy}
+volumes:
+  data:
